@@ -274,10 +274,20 @@ impl VM {
                     self.stack.pop(); // value is associated with this variable and not needed on the stack. access with variable name
                 }
                 OpCode::GetGlobal => {
-                    let name = self.read_string().unwrap();
-                    let value: Value = match self.globals.get(name) {
+                    let symbol = self.read_string().unwrap();
+                    let value: Value = match self.globals.get(symbol) {
                         Some(value) => value,
-                        None => return InterpretResult::RuntimeError,
+                        None => {
+                            Self::runtime_error(
+                            self,
+                            format!(
+                                "Undefined Variable  '{}'.",
+                                interner::get_string(symbol).unwrap()
+                            )
+                            .as_str(),
+                        );
+                        return InterpretResult::RuntimeError;
+                        }
                     };
                     self.stack.push(value);
                 }

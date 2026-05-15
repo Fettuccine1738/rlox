@@ -498,6 +498,7 @@ pub mod test {
             InterpretResult::CompileError
         );
 
+
         lox_test!(
             unreached_undefined,
             "tests/lox_samples/test/variable/unreached_undefined.lox",
@@ -509,6 +510,13 @@ pub mod test {
             assignment_global,
             "tests/lox_samples/test/assignment/global.lox"
         );
+
+        lox_test!(
+            invalid_assignment,
+            "tests/lox_samples/test/assignment/grouping.lox",
+            InterpretResult::CompileError
+        );
+
         lox_test!(
             assignment_local,
             "tests/lox_samples/test/assignment/local.lox"
