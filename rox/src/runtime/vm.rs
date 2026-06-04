@@ -279,14 +279,14 @@ impl VM {
                         Some(value) => value,
                         None => {
                             Self::runtime_error(
-                            self,
-                            format!(
-                                "Undefined Variable  '{}'.",
-                                interner::get_string(symbol).unwrap()
-                            )
-                            .as_str(),
-                        );
-                        return InterpretResult::RuntimeError;
+                                self,
+                                format!(
+                                    "Undefined Variable  '{}'.",
+                                    interner::get_string(symbol).unwrap()
+                                )
+                                .as_str(),
+                            );
+                            return InterpretResult::RuntimeError;
                         }
                     };
                     self.stack.push(value);

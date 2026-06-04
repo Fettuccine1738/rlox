@@ -650,7 +650,9 @@ impl<'src> Compiler<'src> {
                         Some(g) => *g,
                         None => {
                             if !is_native_call(name.lexeme) {
-                                self.parser.borrow_mut().error(" Undeclared variable cannot be accessed");
+                                self.parser
+                                    .borrow_mut()
+                                    .error(" Undeclared variable cannot be accessed");
                             }
                             Global::default()
                         }

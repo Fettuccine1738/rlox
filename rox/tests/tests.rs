@@ -183,7 +183,6 @@ pub mod test {
             )
         }
 
-        // TODO: allow string and number concatenation print foo + \" squared = \" + math::pow(foo, 2);
         #[test]
         fn test_while_loop_ok() {
             assert_interprets_ok!(
@@ -218,7 +217,7 @@ pub mod test {
         }
 
         /// tests that connection between local value and captured values are not severed.
-        /// verifies that a closures see a change to a local value.
+        /// verifies that a closures see a change to a local value validating that it is correctly captured.
         #[test]
         fn tests_closures_see_local_mutations() {
             assert_interprets_ok!(
@@ -277,7 +276,7 @@ pub mod test {
             )
         }
 
-        // NOTE: in cases where the class name is already defined
+        // FIXME: in cases where the class name is already defined
         // No error is thrown. Fix this.
         #[test]
         fn tests_instance_get_field_ok() {
@@ -486,7 +485,7 @@ pub mod test {
             InterpretResult::CompileError
         );
 
-         lox_test!(
+        lox_test!(
             illegal_keyword_use,
             "tests/lox_samples/test/variable/use_nil_as_var.lox",
             InterpretResult::CompileError
@@ -497,7 +496,6 @@ pub mod test {
             "tests/lox_samples/test/variable/use_local_in_initializer.lox",
             InterpretResult::CompileError
         );
-
 
         lox_test!(
             unreached_undefined,
@@ -521,10 +519,13 @@ pub mod test {
             assignment_local,
             "tests/lox_samples/test/assignment/local.lox"
         );
+
+        /// `Clox` expects a runtime error, but we catch this error at compile time
+        /// undefined value being accessed or written to is a compile error.
         lox_test!(
             assignment_undefined,
             "tests/lox_samples/test/assignment/undefined.lox",
-            InterpretResult::RuntimeError
+            InterpretResult::CompileError 
         );
 
         // --- block ---
@@ -537,6 +538,7 @@ pub mod test {
             "tests/lox_samples/test/call/bool.lox",
             InterpretResult::RuntimeError
         );
+
         lox_test!(
             call_nil,
             "tests/lox_samples/test/call/nil.lox",
@@ -546,7 +548,7 @@ pub mod test {
         // --- closure ---
         lox_test!(
             closure_open_upvalue,
-            "tests/lox_samples/test/closure/open_upvalue.lox"
+            "tests/lox_samples/test/closure/open_closure_in_function.lox"
         );
 
         // --- if ---
@@ -554,6 +556,7 @@ pub mod test {
             if_dangling_else,
             "tests/lox_samples/test/if/dangling_else.lox"
         );
+
         lox_test!(if_else, "tests/lox_samples/test/if/else.lox");
 
         // --- logical_operator ---

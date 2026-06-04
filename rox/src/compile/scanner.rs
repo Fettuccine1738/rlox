@@ -123,6 +123,7 @@ impl<'src> Scanner<'src> {
             "super" => Kind::Super,
             "var" => Kind::Var,
             "while" => Kind::While,
+            "for" => Kind::For,
             "const" => Kind::Const,
             "fun" => Kind::Fun,
             "true" => Kind::False,
