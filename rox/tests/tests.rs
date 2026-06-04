@@ -453,6 +453,10 @@ pub mod test {
         }
     }
 
+    /// Lox Suite runs tests on a collection of test cases published 
+    /// by Bob Nystorm. We could bootstrap to use the dart script in 
+    /// the offical repository, but because of deviations from the offical
+    /// implementation we test ourself.  
     pub mod lox_suite {
         use super::*;
 
