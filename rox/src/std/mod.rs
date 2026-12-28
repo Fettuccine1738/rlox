@@ -167,7 +167,7 @@ pub mod utils {
         let v = validate_args(arg_count, args)?;
         let start: usize = Value::as_sizet(&v);
 
-        if let Value::String(symbol) = args[start] {
+        if let Value::String(_symbol) = args[start] {
             return Ok(Value::Nil);
         } else {
             Err(VmError::Native(

@@ -37,8 +37,10 @@ impl<'src> Scanner<'src> {
         if Self::is_alpha(ch) {
             return Some(self.identifier());
         }
-        
-        if ch == '/' && let Some('/') = self.peek() {
+
+        if ch == '/'
+            && let Some('/') = self.peek()
+        {
             self.skip_comment();
         }
 
@@ -90,9 +92,9 @@ impl<'src> Scanner<'src> {
     }
 
     fn identifier(&mut self) -> Token<'src> {
-        while Self::is_alpha(self.peek().unwrap())
-            || self.peek().unwrap().is_ascii_digit()
-            || self.peek().unwrap() == ':'
+        while self
+            .peek()
+            .is_some_and(|ch| Self::is_alpha(ch) || ch.is_ascii_digit() || ch == ':')
         {
             // allow ::qualifier for native functions.
             self.advance();
@@ -110,18 +112,22 @@ impl<'src> Scanner<'src> {
         let text = &self.source[self.start..self.current];
         match text {
             "and" => Kind::And,
+            "or" => Kind::Or,
+            "this" => Kind::This,
             "class" => Kind::Class,
             "else" => Kind::Else,
             "if" => Kind::If,
             "nil" => Kind::Nil,
-            "or" => Kind::Or,
             "print" => Kind::Print,
             "return" => Kind::Return,
             "super" => Kind::Super,
             "var" => Kind::Var,
             "while" => Kind::While,
+            "for" => Kind::For,
             "const" => Kind::Const,
             "fun" => Kind::Fun,
+            "true" => Kind::True,
+            "false" => Kind::False,
             _ => Kind::Identifier,
         }
     }
@@ -168,7 +174,7 @@ impl<'src> Scanner<'src> {
                 Some('\n') => {
                     self.line += 1;
                     break;
-                },
+                }
                 Some(_) => {
                     self.advance();
                 }
@@ -255,5 +261,17 @@ impl<'src> Scanner<'src> {
             lexeme: msg,
             line: self.line,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scans_boolean_literals() {
+        let mut scanner = Scanner::new("true false");
+        assert_eq!(scanner.scan_token().unwrap().kind, Kind::True);
+        assert_eq!(scanner.scan_token().unwrap().kind, Kind::False);
     }
 }

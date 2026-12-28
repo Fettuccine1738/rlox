@@ -1,9 +1,11 @@
 #![allow(unused)]
+use core::panic;
 use std::array;
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::hash::Hash;
 use std::ops::Bound;
+use std::ptr::null_mut;
 use std::rc::Rc;
 
 use crate::core::value::ObjId;
@@ -19,7 +21,7 @@ use rlox_gc_derive::Trace;
 use string_interner::symbol::SymbolU32;
 
 /// Next threshold that triggers gc collection
-const GC_THRESHOLD: usize = 1024 * 1024;
+const GC_THRESHOLD: usize = 1024 * 1024; // 1 MB
 
 #[derive(Debug, Clone, Trace)]
 pub(crate) struct GcObject {
@@ -153,7 +155,9 @@ impl LoxClass {
 #[derive(Debug, Clone)]
 pub(crate) struct LoxInstance {
     pub class: ObjId,
-    fields: HashTable,
+    // we iterate through this fields to find the symbol a field's name points at
+    // e.g foo(Symbol 1), bar(.. 8) [(1, NUm(20)), (8, String(...))]
+    fields: Vec<(SymbolU32, Value)>,
 }
 
 impl LoxInstance {
@@ -167,27 +171,44 @@ impl LoxInstance {
         // interner{`Foo`(sybmol = 1),`Bar` (symbol = 2)}  ;; using Bar to index here
         // would mean our first field is Symbol(2), ideally we want to have
         // Symbol(0) as the first.
+        //
+        // ? 1. We can uses the class to resolve the symbol to a vec index by storing a HashMap<Symbol, usize>
+        // but this indirection may be costly>
+        // ? 2. Store a symbol and value tuple (Symbol, Value) and do a linear scan on the vec. This is O(n) but fine for small number of fields
+        // which is the likely case. We can also sort the vec by symbol to make it O(log n) but this may be costly on insertions.
+        // ? 3. Every instance carries a fn pointer, which just switch cases on the symbol and returns the index.
+        // This is O(1) but may be costly on memory if we have many classes with many fields.
+        // ? 4. Hybrid approach, for any Instance with less than 8 fields, we use a vec and linear scan, for more than 8 fields we use a hashtable.
+        // * Favorite so far is ?2 and ?4;
+        // TODO: Implement both and benchmark
         Self {
             class: clazz,
-            fields: HashTable::new(),
+            fields: vec![],
         }
     }
 
+    /// takes a `property`: which is the name of this field at declaration e.g Struct Foo { bar: int }
+    /// field `bar` is interned, with the interned symbol used to access its value at runtime
     pub fn get_field(&self, property: SymbolU32) -> Option<Value> {
-        self.fields.get(property)
+        for (s, v) in &self.fields {
+            if *s == property {
+                return Some(v.clone());
+            }
+        }
+        None
     }
 
     /// setter implicitly creates the field if it does not exist
     /// therefore guaranteed to always succeed.
     pub fn set_field(&mut self, key: SymbolU32, value: Value) {
-        let _ = self.fields.insert(key, value);
+        self.fields.push((key, value));
     }
 }
 
 impl Trace for LoxInstance {
     fn trace(&self, heap: &mut super::heap::Heap) {
         heap.mark_object(self.class);
-        heap.mark_table(&self.fields);
+        heap.mark_array(&self.fields);
     }
 }
 
@@ -247,12 +268,22 @@ pub(crate) enum GcValue {
     List(LoxVec),
 }
 
+/// Heap is an arena where all objects live at runtime.
+/// It is responsible for allocating (no real allocation separater from what rust provides)
+/// and collecting garbag.
+/// It uses double dispatch where any object that implements `Trace` must call the appropriate
+/// method the heap needs  
 pub(crate) struct Heap {
     pub objects: Vec<Option<GcObject>>,
     pub grey_stack: Vec<ObjId>,
     pub bytes_allocated: usize,
     pub next_gc: usize,
     pub gc_mode: GcMode,
+    // ! Because of Rust's strict ownership hierarchy, we need a ptr to the vm, because the VM owns the heap and only
+    // ! it can initiate garbage collection. During allocation, the Heap may need to discard some objects and needs the
+    // ! Roots (Callframes, stacks, and global variables).
+    // ! This ptr can never be in a null state because the VM itself creates the Heap.
+    pub vm_ptr: *mut VM,
 }
 
 impl Heap {
@@ -263,18 +294,23 @@ impl Heap {
             bytes_allocated: 0,
             next_gc: GC_THRESHOLD,
             gc_mode,
+            // start off as null, initialized by the VM
+            vm_ptr: null_mut(),
         }
     }
-
-    // pub(crate) fn mark_roots(&mut self, vm: &VM) {
-    //     self.mark_stack(&vm.stack);
-    //     self.mark_table(&vm.globals);
-    //     self.mark_frames(&vm.call_frames);
-    // }
 
     pub fn mark_roots(&mut self, roots: impl Iterator<Item = ObjId>) {
         for id in roots {
             self.mark_object(id);
+        }
+    }
+
+    // mark the fields of a LoxInstance
+    fn mark_array(&mut self, arr: &[(SymbolU32, Value)]) {
+        for (_, v) in arr {
+            if let Value::Object(id) = v {
+                self.mark_object(*id);
+            }
         }
     }
 
@@ -294,6 +330,7 @@ impl Heap {
         }
     }
 
+    // call frames along with the VM's stack are for root, objects used here cannot be collected
     fn mark_frames(&mut self, frames: &[CallFrame]) {
         for f in frames {
             let id = f.closure_id;
@@ -315,6 +352,8 @@ impl Heap {
         }
     }
 
+    // The black set is the set of objects that can be shown to have no outgoing references
+    // to objects in the white set. Objects in the black set are not candidates for collection.
     fn blacken_object(&mut self, id: ObjId) {
         let addr = id.0;
         let obj = self.objects[addr].take().unwrap();
@@ -370,7 +409,6 @@ impl Heap {
         }
 
         self.bytes_allocated += size;
-        // NOTE: refactor this, it wastes allocations for other gcmodes.
         let info = format!("allocate {size} bytes {:?}", self.objects[id].as_ref());
         self.gc_mode.info(&info);
         ObjId(id)
@@ -388,6 +426,7 @@ impl Heap {
             .expect("attempted to get a swept object")
     }
 
+    // retuns clone of the upvalue, the value may be on the stack or heap
     pub fn get_upvalue(&self, id: ObjId, stack: &[Value]) -> Value {
         match &self.get(id).value {
             GcValue::UpValue(UpValueState::Open(slot)) => stack[*slot].clone(),
@@ -398,33 +437,34 @@ impl Heap {
         }
     }
 
+    // sets the upvalue a (captured or semi-captured value used by a closure)
+    // if the value is open i.e still on the stack, we set it in the stack slots
+    // else it must be in the heap and we set the value on the heap
     pub fn set_upvalue(&mut self, id: ObjId, new_val: Value, stack: &mut [Value]) {
-        let open_slot = match &self.get(id).value {
-            GcValue::UpValue(UpValueState::Open(slot)) => Some(*slot),
-            _ => None,
-        };
+        // let open_slot = match &self.get(id).value { // get the GcOBject
+        //     // If its a Value that is used by a closure but still in scope (use)
+        //     // return the slot (the index in the stack because the value is not yet on the heap)
+        //     GcValue::UpValue(UpValueState::Open(slot)) => Some(*slot),
+        //     _ => None,
+        // };
+        let upval = &mut self.get_mut(id).value;
 
-        match open_slot {
-            Some(slot) => stack[slot] = new_val,
-            None => match &mut self.get_mut(id).value {
-                GcValue::UpValue(UpValueState::Closed(val)) => {
-                    *val = new_val;
-                }
-                _ => panic!("expected upvalue"),
-            },
+        match upval {
+            _ => panic!("Attempt to set UpValue but found a different Object"),
+            GcValue::UpValue(UpValueState::Closed(v)) => *v = new_val,
+            GcValue::UpValue(UpValueState::Open(stk_slot)) => stack[*stk_slot] = new_val,
         }
     }
 
     pub fn alloc_closure(&mut self, closure: LoxClosure) -> ObjId {
-        if self.bytes_allocated > self.next_gc {
-            self.collect_garbage();
-        }
         self.alloc(GcObject {
             is_marked: false,
             value: GcValue::Closure(closure),
         })
     }
 
+    // when a subclass inherits from a super class, all methods in the superclass are
+    // moved into the subclass.
     pub fn orchestrate_inherit(&mut self, superclass: ObjId, subclass: ObjId) -> bool {
         let super_obj = self.objects[superclass.0].clone();
         if super_obj.is_some() {
@@ -439,8 +479,13 @@ impl Heap {
         false
     }
 
+    // prints log depending on gcmode and calls the VM to initiate the process
     fn collect_garbage(&mut self) {
         self.gc_mode.start();
+        unsafe {
+            // cool trickkkk
+            (*self.vm_ptr).collect_garbage();
+        }
         self.gc_mode.end();
     }
 }

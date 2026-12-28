@@ -22,6 +22,7 @@ pub static DEFAULT_ERR_RULE: ParseRule = ParseRule::default();
 pub const INIT_KEYWORD: &str = "init"; // for constructors e.g `java` Foo(bar, baz) {}
 pub const THIS_KEYWORD: &str = "this";
 pub const SUPER_KEYWORD: &str = "super";
+pub const UNINIT_VARIABLE: i32 = -1;
 
 // name existing means it has been declared
 #[derive(Debug, Default, Clone, Copy)]
@@ -49,7 +50,11 @@ pub struct Local<'src> {
 // when methods don't take an argument/return reference related to src
 impl Local<'_> {
     pub fn is_initialized(&self) -> bool {
-        self.depth != -1
+        !self.is_uninitialized()
+    }
+
+    pub fn is_uninitialized(&self) -> bool {
+        self.depth == UNINIT_VARIABLE
     }
 
     pub fn is_immutable(&self) -> bool {
@@ -235,7 +240,7 @@ impl<'src> Compiler<'src> {
 
     fn end_compilation(&mut self) -> Rc<Function> {
         self.emit_return();
-        #[cfg(feature = "")] // #[cfg(feature="")] // custom features
+        #[cfg(feature = "trace_execution")] // #[cfg(feature="")] // custom features
         // #[cfg(any(test, feature=""))] // analogous to a #ifdef block in C
         let name = self
             .function
@@ -243,15 +248,15 @@ impl<'src> Compiler<'src> {
             .as_deref()
             .unwrap_or("Script")
             .to_string();
-        #[cfg(feature = "")]
+        #[cfg(feature = "trace_execution")]
         let status = if self.parser.borrow().had_error {
             "Failed to Compile"
         } else {
             "Compile successful"
         };
-        #[cfg(feature = "")]
+        #[cfg(feature = "trace_execution")]
         let display_string = format!("{}  :  {}", name, status);
-        #[cfg(feature = "")]
+        #[cfg(feature = "trace_execution")]
         Chunk::disassemble(self.current_chunk(), &display_string);
 
         self.function.free_unused_mem();
@@ -274,8 +279,6 @@ impl<'src> Compiler<'src> {
             self.variable_declaration(false);
         } else if self.match_token(Kind::Const) {
             self.variable_declaration(true);
-        } else if self.match_token(Kind::Return) {
-            self.return_statement();
         } else {
             self.statement();
         }
@@ -299,7 +302,7 @@ impl<'src> Compiler<'src> {
             if self.function_type == FunctionType::Init {
                 self.parser
                     .borrow_mut()
-                    .error("Can't return a value from an initializer")
+                    .error("Can't return a value from an initializer.")
             }
             self.expression();
             self.consume(Kind::SemiColon, "Expect ';' after return value.");
@@ -507,7 +510,8 @@ impl<'src> Compiler<'src> {
             is_captured: false,
         });
 
-        // consume parameters
+        // begin scope, so parameters are registered as local values.
+        inner.begin_scope();
         if !inner.check(Kind::RightParen) {
             loop {
                 if (inner.function.arity as u32 + 1) > FUNCTION_ARG_MAX {
@@ -527,7 +531,6 @@ impl<'src> Compiler<'src> {
         }
 
         inner.consume(Kind::RightParen, "Expect ')' after parameters.");
-        inner.begin_scope();
         inner.consume(Kind::LeftBrace, "Expect '{' before function body.");
         inner.block();
         // inner.end_scope(); unclear why we do not need to end scope
@@ -537,7 +540,16 @@ impl<'src> Compiler<'src> {
         let bytes_to_emit: Vec<(u8, u32)> = inner
             .upvalues
             .iter()
-            .map(|u| (if u.is_local { 1 } else { 0 }, u.index))
+            .map(|u| {
+                (
+                    if u.is_local {
+                        LONG_ARG_INDEX
+                    } else {
+                        SHORT_ARG_INDEX
+                    },
+                    u.index,
+                )
+            })
             .collect();
         let function: Rc<Function> = inner.end_compilation();
         let _inner: Compiler = mem::replace(self, *inner.enclosing.unwrap());
@@ -635,13 +647,14 @@ impl<'src> Compiler<'src> {
                     {
                         Some(g) => *g,
                         None => {
-                            if !is_native_call(name.lexeme) {
-                                let msg = format!(
-                                    "Undeclared variable `{}` is being assigned to",
-                                    name.lexeme
-                                );
-                                self.parser.borrow_mut().error(&msg);
-                            }
+                            // if this is not the name of a native function, then throw error
+                            // ? This is troublesome with recursive function, we allow it for now.
+                            // ? and move this check to runtime
+                            // if !is_native_call(name.lexeme) {
+                            //     self.parser
+                            //         .borrow_mut()
+                            //         .error(" Undeclared variable cannot be accessed");
+                            // }
                             Global::default()
                         }
                     };
@@ -668,7 +681,7 @@ impl<'src> Compiler<'src> {
     fn resolve_local(&mut self, name: &Token) -> Option<(usize, bool)> {
         for (idx, local) in self.locals.iter().enumerate().rev() {
             if name.lexeme == local.name.lexeme {
-                if !local.is_initialized() {
+                if local.is_uninitialized() {
                     self.parser
                         .borrow_mut()
                         .error("Can't read local variable in its own initializer.");
@@ -791,6 +804,8 @@ impl<'src> Compiler<'src> {
             self.while_statement();
         } else if self.match_token(Kind::For) {
             self.for_statement();
+        } else if self.match_token(Kind::Return) { 
+            self.return_statement();
         } else {
             self.expr_statement();
         }
@@ -1165,11 +1180,10 @@ impl<'src> Compiler<'src> {
             if local.depth != -1 && local.depth < self.scope_depth {
                 break;
             }
-
             if name.lexeme == local.name.lexeme {
                 self.parser
                     .borrow_mut()
-                    .error("Variable with this name exists in this scope.");
+                    .error("Already a variable with this name in this scope.");
             }
         }
         self.add_local(name, is_const);
@@ -1178,7 +1192,7 @@ impl<'src> Compiler<'src> {
     fn add_local(&mut self, token: Token<'src>, immutable: bool) {
         self.locals.push(Local {
             name: token,
-            depth: self.scope_depth,
+            depth: UNINIT_VARIABLE,
             is_const: immutable,
             is_captured: false,
         });
@@ -1237,12 +1251,27 @@ impl TryFrom<u8> for Precedence {
     }
 }
 
-// -----------------ParseRule ---------------
+/// Tokens can have 2 different parsing functions depending on its position within an expression.
+/// Prefix rules describe how to parse when there is no expression to its left
+/// e.g -10, !true, 42, (1 + 2),
+/// *   TOken | Prefix | expre
+/// *   -     | unary() | -10
+/// *   `!`     | unary() | !true
+/// *   Number  | number() | 42
+/// *   Identifier  | variable() | foo 
+/// Infix rules describe how to parse when an expression to its left has been parsed
+/// e.g 10 - 5, a + b, foo(), arr[0]
+/// 
+/// * TOken | Prefix | expr
+/// * -     | binary() | 10 - 5
+/// * (     | call() | foo()
+/// * .  | dot() | obj.name 
+/// * [  | array_access() | arr[0]
 type ParseFn = fn(&mut Compiler, bool) -> ();
 #[derive(Debug, Clone, Copy)]
 pub struct ParseRule {
-    prefix: Option<ParseFn>, // Option<Box<dyn FnMut(&mut Compiler, bool)>>,
-    infix: Option<ParseFn>,  // Option<Box<dyn FnMut(&mut Compiler, bool)>>,
+    prefix: Option<ParseFn>, 
+    infix: Option<ParseFn>,  
     precedence: Precedence,
 }
 
@@ -1337,6 +1366,7 @@ static RULES: [ParseRule; 40] = {
         |compiler, can_assign| compiler.variable(can_assign),
         Precedence::None,
     );
+    // rules[(Kind::Return as u8) as usize] = ParseRule::default();
     rules[(Kind::And as u8) as usize] = ParseRule::new_infix(
         |compiler, can_assign| compiler.and(can_assign),
         Precedence::And,

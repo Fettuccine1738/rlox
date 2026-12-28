@@ -68,6 +68,10 @@ impl VM {
         v.define_native("utils::list_len".to_owned(), NativeFn(strings::str_len));
         v.define_native("clock".to_owned(), NativeFn(time::clock));
         v.reset_stack();
+        unsafe {
+            // heap, needs access to the VM's roots, we pass in this pointer to access those
+            v.heap.vm_ptr = &raw mut v;
+        }
 
         v
     }
@@ -94,7 +98,7 @@ impl VM {
         match Compiler::compile(&source) {
             None => InterpretResult::CompileError,
             Some(func) => {
-                #[cfg(feature = "")]
+                #[cfg(feature = "trace_execution")]
                 println!("{}", func.chunk);
 
                 let func_clone: Rc<Function> = Rc::clone(&func);
@@ -152,7 +156,7 @@ impl VM {
     }
 
     fn run(&mut self) -> InterpretResult {
-        #[cfg(feature = "")]
+        #[cfg(feature = "trace_execution")]
         if DEBUG_TRACE {
             for v in &self.stack {
                 if let Value::Object(id) = v {
@@ -164,7 +168,7 @@ impl VM {
         }
 
         loop {
-            #[cfg(feature = "")]
+            #[cfg(feature = "trace_execution")]
             if DEBUG_TRACE {
                 let start = self.get_current_frame().ip;
                 Chunk::disassemble_instruction(self.current_chunk(), start);
@@ -274,10 +278,20 @@ impl VM {
                     self.stack.pop(); // value is associated with this variable and not needed on the stack. access with variable name
                 }
                 OpCode::GetGlobal => {
-                    let name = self.read_string().unwrap();
-                    let value: Value = match self.globals.get(name) {
+                    let symbol = self.read_string().unwrap();
+                    let value: Value = match self.globals.get(symbol) {
                         Some(value) => value,
-                        None => return InterpretResult::RuntimeError,
+                        None => {
+                            Self::runtime_error(
+                                self,
+                                format!(
+                                    "Undefined Variable  '{}'.",
+                                    interner::get_string(symbol).unwrap()
+                                )
+                                .as_str(),
+                            );
+                            return InterpretResult::RuntimeError;
+                        }
                     };
                     self.stack.push(value);
                 }

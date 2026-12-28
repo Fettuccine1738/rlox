@@ -62,7 +62,7 @@ impl Chunk {
         self.write(op_code as u8, line);
     }
 
-    #[cfg(feature = "")]
+    #[cfg(feature = "trace_execution")]
     pub fn disassemble(chunk: &Chunk, name: &str) {
         println!("====={name}=====");
         let mut i = 0usize;
@@ -95,7 +95,7 @@ impl Chunk {
                 offset + 1
             }
             OpCode::ArrayGetItem => Self::simple_instruction("OP_ARRAY_ACCESS", offset),
-            OpCode::ArraySetItem => todo!(),
+            OpCode::ArraySetItem => Self::simple_instruction("OP_ARRAY_SET", offset),
             OpCode::Class => chunk.constant_instruction("OP_CLASS", offset),
             OpCode::GetProperty => chunk.constant_instruction("OP_GET_PROPERTY", offset),
             OpCode::SetProperty => chunk.constant_instruction("OP_SET_PROPERTY", offset),
@@ -107,7 +107,10 @@ impl Chunk {
             }
             OpCode::Constant => {
                 let index = chunk.read_constant(offset);
-                println!("  OP_CONSTANT\t{}\t{}", index, chunk.constants[index]);
+                println!(
+                    "  OP_CONSTANT\tindex={}\tval={}",
+                    index, chunk.constants[index]
+                );
                 offset + 2
             }
             OpCode::Constant24 => {
@@ -141,7 +144,7 @@ impl Chunk {
                 let slot = chunk.code[offset + 1];
                 // -1 because operand to this opcode is the index in its local stack
                 // which is offset by 1 because there is always a dummy local.
-                println!("OP_GET_LOCAL {:04}", slot);
+                println!("OP_GET_LOCAL slot={:04}", slot);
                 offset + 2
             }
             OpCode::SetLocal => chunk.byte_instruction("OP_SET_LOCAL", offset, false),
@@ -190,6 +193,7 @@ impl Chunk {
                         index
                     );
                 }
+                println!();
                 off_t
             }
             OpCode::GetUpValue => chunk.byte_instruction("OP_GET_UPVALUE", offset, false), // operand is code pool

@@ -1,0 +1,37 @@
+# CI clones the Crafting Interpreters repository to run the Lox tests against the current implementation of Rox.
+# The tests are run in a single job on Ubuntu.
+# Locally the Crafting Interpreters repository can be cloned and linked to the Rox repository to run the tests with
+# `cargo test --workspace --locked --no-fail-fast`.
+
+name: CI
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Fetch Crafting Interpreters tests
+        uses: actions/checkout@v4
+        with:
+          repository: munificent/craftinginterpreters # crafinginterpreters repository contains the Lox tests
+          ref: main
+          path: craftinginterpreters
+          persist-credentials: false
+
+      - name: Link Lox test fixtures
+        run: |
+          ln -s ../craftinginterpreters/test rox/lox_samples
+          # Replace the machine-specific symlink used by the integration tests.
+          ln -sfn ../../lox_samples rox/tests/lox_samples/test
+          test -f rox/tests/lox_samples/test/assignment/global.lox
+
+      - name: Run workspace tests
+        run: cargo test --workspace --locked --no-fail-fast
