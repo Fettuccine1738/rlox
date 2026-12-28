@@ -410,7 +410,6 @@ impl Heap {
         }
 
         self.bytes_allocated += size;
-        // NOTE: refactor this, it wastes allocations for other gcmodes.
         let info = format!("allocate {size} bytes {:?}", self.objects[id].as_ref());
         self.gc_mode.info(&info);
         ObjId(id)
@@ -428,6 +427,7 @@ impl Heap {
             .expect("attempted to get a swept object")
     }
 
+    // retuns clone of the upvalue, the value may be on the stack or heap
     pub fn get_upvalue(&self, id: ObjId, stack: &[Value]) -> Value {
         match &self.get(id).value {
             GcValue::UpValue(UpValueState::Open(slot)) => stack[*slot].clone(),
@@ -458,15 +458,14 @@ impl Heap {
     }
 
     pub fn alloc_closure(&mut self, closure: LoxClosure) -> ObjId {
-        if self.bytes_allocated > self.next_gc {
-            self.collect_garbage();
-        }
         self.alloc(GcObject {
             is_marked: false,
             value: GcValue::Closure(closure),
         })
     }
 
+    // when a subclass inherits from a super class, all methods in the superclass are
+    // moved into the subclass. 
     pub fn orchestrate_inherit(&mut self, superclass: ObjId, subclass: ObjId) -> bool {
         let super_obj = self.objects[superclass.0].clone();
         if super_obj.is_some() {
