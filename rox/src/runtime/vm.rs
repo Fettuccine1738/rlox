@@ -68,6 +68,10 @@ impl VM {
         v.define_native("utils::list_len".to_owned(), NativeFn(strings::str_len));
         v.define_native("clock".to_owned(), NativeFn(time::clock));
         v.reset_stack();
+        unsafe {
+            // heap, needs access to the VM's roots, we pass in this pointer to access those 
+            v.heap.vm_ptr = &raw mut v; 
+        }
 
         v
     }

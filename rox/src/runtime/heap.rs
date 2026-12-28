@@ -21,7 +21,7 @@ use rlox_gc_derive::Trace;
 use string_interner::symbol::SymbolU32;
 
 /// Next threshold that triggers gc collection
-const GC_THRESHOLD: usize = 1024 * 1024;
+const GC_THRESHOLD: usize = 1024 * 1024; // 1 MB
 
 #[derive(Debug, Clone, Trace)]
 pub(crate) struct GcObject {
@@ -481,6 +481,7 @@ impl Heap {
         false
     }
 
+    // prints log depending on gcmode and calls the VM to initiate the process
     fn collect_garbage(&mut self) {
         self.gc_mode.start();
         unsafe {
