@@ -1,9 +1,11 @@
 #![allow(unused)]
+use core::panic;
 use std::array;
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::hash::Hash;
 use std::ops::Bound;
+use std::ptr::null_mut;
 use std::rc::Rc;
 
 use crate::core::value::ObjId;
@@ -185,11 +187,12 @@ impl LoxInstance {
         }
     }
 
+    /// takes a `property`: which is the name of this field at declaration e.g Struct Foo { bar: int }
+    /// field `bar` is interned, with the interned symbol used to access its value at runtime 
     pub fn get_field(&self, property: SymbolU32) -> Option<Value> {
-        // self.fields.get(property)
         for (s, v)  in &self.fields {
-            if s == property {
-                return Some(v);
+            if *s == property {
+                return Some(v.clone());
             }
         }
         None
@@ -198,14 +201,14 @@ impl LoxInstance {
     /// setter implicitly creates the field if it does not exist
     /// therefore guaranteed to always succeed.
     pub fn set_field(&mut self, key: SymbolU32, value: Value) {
-        let _ = self.fields.insert(key, value);
+        self.fields.push((key, value));
     }
 }
 
 impl Trace for LoxInstance {
     fn trace(&self, heap: &mut super::heap::Heap) {
         heap.mark_object(self.class);
-        heap.mark_table(&self.fields);
+        heap.mark_array(&self.fields);
     }
 }
 
@@ -265,12 +268,22 @@ pub(crate) enum GcValue {
     List(LoxVec),
 }
 
+/// Heap is an arena where all objects live at runtime.
+/// It is responsible for allocating (no real allocation separater from what rust provides) 
+/// and collecting garbag.
+/// It uses double dispatch where any object that implements `Trace` must call the appropriate 
+/// method the heap needs  
 pub(crate) struct Heap {
     pub objects: Vec<Option<GcObject>>,
     pub grey_stack: Vec<ObjId>,
     pub bytes_allocated: usize,
     pub next_gc: usize,
     pub gc_mode: GcMode,
+    // ! Because of Rust's strict ownership hierarchy, we need a ptr to the vm, because the VM owns the heap and only
+    // ! it can initiate garbage collection. During allocation, the Heap may need to discard some objects and needs the
+    // ! Roots (Callframes, stacks, and global variables). 
+    // ! This ptr can never be in a null state because the VM itself creates the Heap. 
+    pub vm_ptr: *mut VM, 
 }
 
 impl Heap {
@@ -281,18 +294,24 @@ impl Heap {
             bytes_allocated: 0,
             next_gc: GC_THRESHOLD,
             gc_mode,
+            // start off as null, initialized by the VM 
+            vm_ptr: null_mut()
         }
     }
 
-    // pub(crate) fn mark_roots(&mut self, vm: &VM) {
-    //     self.mark_stack(&vm.stack);
-    //     self.mark_table(&vm.globals);
-    //     self.mark_frames(&vm.call_frames);
-    // }
 
     pub fn mark_roots(&mut self, roots: impl Iterator<Item = ObjId>) {
         for id in roots {
             self.mark_object(id);
+        }
+    }
+
+    // mark the fields of a LoxInstance 
+    fn mark_array(&mut self, arr: &[(SymbolU32, Value)]) {
+        for (_, v) in arr {
+            if let Value::Object(id) = v {
+                self.mark_object(*id);
+            }
         }
     }
 
@@ -312,6 +331,7 @@ impl Heap {
         }
     }
 
+    // call frames along with the VM's stack are for root, objects used here cannot be collected
     fn mark_frames(&mut self, frames: &[CallFrame]) {
         for f in frames {
             let id = f.closure_id;
@@ -333,6 +353,8 @@ impl Heap {
         }
     }
 
+    // The black set is the set of objects that can be shown to have no outgoing references 
+    // to objects in the white set. Objects in the black set are not candidates for collection.
     fn blacken_object(&mut self, id: ObjId) {
         let addr = id.0;
         let obj = self.objects[addr].take().unwrap();
@@ -416,20 +438,22 @@ impl Heap {
         }
     }
 
+    // sets the upvalue a (captured or semi-captured value used by a closure)
+    // if the value is open i.e still on the stack, we set it in the stack slots
+    // else it must be in the heap and we set the value on the heap
     pub fn set_upvalue(&mut self, id: ObjId, new_val: Value, stack: &mut [Value]) {
-        let open_slot = match &self.get(id).value {
-            GcValue::UpValue(UpValueState::Open(slot)) => Some(*slot),
-            _ => None,
-        };
+        // let open_slot = match &self.get(id).value { // get the GcOBject 
+        //     // If its a Value that is used by a closure but still in scope (use)
+        //     // return the slot (the index in the stack because the value is not yet on the heap)
+        //     GcValue::UpValue(UpValueState::Open(slot)) => Some(*slot),
+        //     _ => None,
+        // };
+        let upval = &mut self.get_mut(id).value;
 
-        match open_slot {
-            Some(slot) => stack[slot] = new_val,
-            None => match &mut self.get_mut(id).value {
-                GcValue::UpValue(UpValueState::Closed(val)) => {
-                    *val = new_val;
-                }
-                _ => panic!("expected upvalue"),
-            },
+        match upval {
+            _ => panic!("Attempt to set UpValue but found a different Object"),
+            GcValue::UpValue(UpValueState::Closed(v)) => *v = new_val,
+            GcValue::UpValue(UpValueState::Open(stk_slot)) => stack[*stk_slot] = new_val,
         }
     }
 
@@ -459,6 +483,10 @@ impl Heap {
 
     fn collect_garbage(&mut self) {
         self.gc_mode.start();
+        unsafe {
+            // cool trickkkk
+            (*self.vm_ptr).collect_garbage();
+        }
         self.gc_mode.end();
     }
 }
