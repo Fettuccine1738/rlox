@@ -48,7 +48,9 @@ pub mod test {
     }
 
     pub mod my_suite {
-        use super::*;
+        use rox::runtime::vm::InterpretResult::RuntimeError;
+
+use super::*;
         #[test]
         pub(super) fn tests_arithmetic_expr() {
             // TODO: this also tests that a single '5' is stored in the constants pool.
@@ -423,6 +425,11 @@ pub mod test {
             B().method();
             "
             );
+        }
+
+        #[test]
+        fn tests_invalid_assignment_runtime_err() {
+            assert_interpreter_expects!("unknown = 20;", InterpretResult::RuntimeError)
         }
 
         #[test]
