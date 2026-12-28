@@ -1,6 +1,6 @@
 # rlox
 
-A bytecode virtual machine interpreter for the [Lox](https://craftinginterpreters.com/) programming language, implemented in Rust. This is a Rust port of the `clox` VM from Robert Nystrom's *Crafting Interpreters*, extended with **first-class arrays** (including multi-dimensional indexing and assignment) and several other design decisions that deviate from the reference implementation.
+A bytecode virtual machine interpreter for the [Lox](https://craftinginterpreters.com/) programming language, implemented in Rust. This is a Rust port of the `clox` VM from Robert Nystrom's _Crafting Interpreters_, extended with **first-class arrays** (including multi-dimensional indexing and assignment) and several other design decisions that deviate from the reference implementation.
 
 ---
 
@@ -38,9 +38,9 @@ Arrays are a first-class value type in `rlox`, stored on the heap and referenced
 **Indexing** uses a dedicated `OpCode::ArrayGetItem` instruction (get) and `OpCode::ArraySetItem` (set):
 
 ```
-a[i]        
-a[i][j] = v 
-            
+a[i]
+a[i][j] = v
+
 ```
 
 **Chained indexing** like `result[i][j] = sum` works by treating each `[]` application as a separate index expression, with the final `[j]` compiled as an assignment target. The matrix multiplication test exercises this fully — a 3×3 matrix multiply using nested `while` loops and chained index assignment:
@@ -99,7 +99,7 @@ The VM's `read_constant` mirrors this, accepting an `is_long` flag to read eithe
 
 ### 3. String Interning via `string-interner`
 
-Rather than heap-allocating a `String` per string value, all strings are **interned** into a global `StringInterner` (backed by `string_interner = "0.19.0"`). Each unique string is stored exactly once, and `Value::String` carries a compact `SymbolU32` *(4 byte)* handle instead of the string data itself.
+Rather than heap-allocating a `String` per string value, all strings are **interned** into a global `StringInterner` (backed by `string_interner = "0.19.0"`). Each unique string is stored exactly once, and `Value::String` carries a compact `SymbolU32` _(4 byte)_ handle instead of the string data itself.
 
 ```rust
 pub enum Value {
@@ -122,6 +122,7 @@ pub fn get_string(symbol: SymbolU32) -> Option<String> { ... }
 ```
 
 **Consequences:**
+
 - **String equality is an integer comparison** — `SymbolU32` equality is `O(1)` with no character scanning.
 - **String concatenation** interns the result, so the concatenated string is also deduplicated.
 - There is no separate heap-allocated object list for strings; the interner owns all string memory.
@@ -151,11 +152,11 @@ This reduces redundant entries in the constants pool for programs with many refe
 
 Rather than adding dedicated opcodes for `!=`, `<=`, and `>=`, the compiler composes existing opcodes:
 
-| Source | Emitted bytecode |
-|--------|-----------------|
-| `a != b` | `OP_EQUAL`, `OP_NOT` |
+| Source   | Emitted bytecode       |
+| -------- | ---------------------- |
+| `a != b` | `OP_EQUAL`, `OP_NOT`   |
 | `a <= b` | `OP_GREATER`, `OP_NOT` |
-| `a >= b` | `OP_LESS`, `OP_NOT` |
+| `a >= b` | `OP_LESS`, `OP_NOT`    |
 
 This keeps the instruction set minimal. The VM has total freedom over its instruction set — it only needs to produce correct behavior, not mirror source syntax.
 
@@ -203,36 +204,9 @@ static RULES: [ParseRule; 40] = {
 
 ---
 
-## Project Structure
-```
-src/
-├── main.rs                    — entry point / REPL stub
-├── lib.rs                     — crate root, module declarations
-├── runtime/
-│   ├── vm.rs                 — VM, interpreter loop, InterpretResult
-│   ├── gc.rs                 — Mark-sweep garbage collector, Trace trait
-│   ├── heap.rs               — Heap data_structure, GcValue (all reference and complex types)
-│   └── lox_errors.rs          — VmError type
-├── core/
-│   ├── mod.rs                 — module declarations
-│   ├── chunk.rs               — Chunk, bytecode helpers
-│   ├── opcode.rs              — OpCode definitions
-│   ├── value.rs               — Value enum, arithmetic operator impls
-│   └── lox_errors.rs          — VmError type
-├── compile/
-│   ├── mod.rs                 — module declarations
-│   ├── compiler.rs            — Compiler, Pratt parser, ParseRule table
-│   ├── parser.rs              — Parser, error reporting
-│   ├── scanner.rs             — Scanner / lexer
-│   └── token.rs               — Token, Kind enum
-└── data_structures/
-    ├── mod.rs                 — module declarations
-    ├── map.rs                 — HashTable (open addressing)
-    └── interner.rs            — Global StringInterner wrapper
-tests/
-└── tests.rs                   — Integration tests
-```
----
+## Testing
+
+Testing uses a combination of unit tests and the test suite provided by the offical repositry `munificent/craftinginterpreters`. To Use the test suite, clone the offical repository and create a symlink from `rox/lox_samples/test` to `craftinginterpreters/test`.
 
 ## Building & Running
 
@@ -263,6 +237,8 @@ The disassembler prints annotated bytecode to stdout during compilation (enabled
 
 ## Dependencies
 
+| Crate                                                         | Version  | Purpose                                          |
+| ------------------------------------------------------------- | -------- | ------------------------------------------------ 
 | Crate | Version | Purpose |
 |-------|---------|---------|
 | [`string-interner`](https://crates.io/crates/string-interner) | `0.19.0` | Global string interning with `SymbolU32` handles |
