@@ -153,7 +153,9 @@ impl LoxClass {
 #[derive(Debug, Clone)]
 pub(crate) struct LoxInstance {
     pub class: ObjId,
-    fields: HashTable,
+    // we iterate through this fields to find the symbol a field's name points at
+    // e.g foo(Symbol 1), bar(.. 8) [(1, NUm(20)), (8, String(...))]
+    fields: Vec<(SymbolU32, Value)>,
 }
 
 impl LoxInstance {
@@ -167,14 +169,30 @@ impl LoxInstance {
         // interner{`Foo`(sybmol = 1),`Bar` (symbol = 2)}  ;; using Bar to index here
         // would mean our first field is Symbol(2), ideally we want to have
         // Symbol(0) as the first.
+        // 
+        // ? 1. We can uses the class to resolve the symbol to a vec index by storing a HashMap<Symbol, usize> 
+        // but this indirection may be costly>
+        // ? 2. Store a symbol and value tuple (Symbol, Value) and do a linear scan on the vec. This is O(n) but fine for small number of fields
+        // which is the likely case. We can also sort the vec by symbol to make it O(log n) but this may be costly on insertions.
+        // ? 3. Every instance carries a fn pointer, which just switch cases on the symbol and returns the index. 
+        // This is O(1) but may be costly on memory if we have many classes with many fields.
+        // ? 4. Hybrid approach, for any Instance with less than 8 fields, we use a vec and linear scan, for more than 8 fields we use a hashtable.
+        // * Favorite so far is ?2 and ?4; 
+        // TODO: Implement both and benchmark
         Self {
             class: clazz,
-            fields: HashTable::new(),
+            fields: vec![],
         }
     }
 
     pub fn get_field(&self, property: SymbolU32) -> Option<Value> {
-        self.fields.get(property)
+        // self.fields.get(property)
+        for (s, v)  in &self.fields {
+            if s == property {
+                return Some(v);
+            }
+        }
+        None
     }
 
     /// setter implicitly creates the field if it does not exist
