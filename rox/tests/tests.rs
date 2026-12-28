@@ -557,7 +557,7 @@ pub mod test {
         lox_test!(
             unreached_undefined,
             "tests/lox_samples/test/variable/unreached_undefined.lox",
-            InterpretResult::CompileError
+            InterpretResult::Ok
         );
 
         // --- assignment ---
