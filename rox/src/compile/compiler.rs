@@ -804,7 +804,7 @@ impl<'src> Compiler<'src> {
             self.while_statement();
         } else if self.match_token(Kind::For) {
             self.for_statement();
-        } else if self.match_token(Kind::Return) { 
+        } else if self.match_token(Kind::Return) {
             self.return_statement();
         } else {
             self.expr_statement();
@@ -822,11 +822,12 @@ impl<'src> Compiler<'src> {
             self.expr_statement();
         }
 
-        self.consume(Kind::SemiColon, "Expect ';'.");
+        // self.consume(Kind::SemiColon, "Expect ';'.");
         let mut loop_start = self.count();
         let mut exit_jump: Option<usize> = None;
 
         if !self.match_token(Kind::SemiColon) {
+            // find condition
             self.expression();
             self.consume(Kind::SemiColon, "Expect ';' after loop condition.");
             // jump out of the loop if the condition is false
@@ -1259,21 +1260,21 @@ impl TryFrom<u8> for Precedence {
 /// *   -     | unary() | -10
 /// *   `!`     | unary() | !true
 /// *   Number  | number() | 42
-/// *   Identifier  | variable() | foo 
+/// *   Identifier  | variable() | foo
 /// Infix rules describe how to parse when an expression to its left has been parsed
 /// e.g 10 - 5, a + b, foo(), arr[0]
-/// 
+///
 /// * TOken | Prefix | expr
 /// * -     | binary() | 10 - 5
 /// * (     | call() | foo()
-/// * .  | dot() | obj.name 
+/// * .  | dot() | obj.name
 /// * [  | array_access() | arr[0]
 /// ```
 type ParseFn = fn(&mut Compiler, bool) -> ();
 #[derive(Debug, Clone, Copy)]
 pub struct ParseRule {
-    prefix: Option<ParseFn>, 
-    infix: Option<ParseFn>,  
+    prefix: Option<ParseFn>,
+    infix: Option<ParseFn>,
     precedence: Precedence,
 }
 

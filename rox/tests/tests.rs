@@ -48,9 +48,8 @@ pub mod test {
     }
 
     pub mod my_suite {
-        use rox::runtime::vm::InterpretResult::RuntimeError;
 
-use super::*;
+        use super::*;
         #[test]
         pub(super) fn tests_arithmetic_expr() {
             // TODO: this also tests that a single '5' is stored in the constants pool.
@@ -105,8 +104,8 @@ use super::*;
 
         #[test]
         fn test_unnamed_variable__compiles() {
-        // variable foo is undeclared. but the check is moved to runtime
-            let src = "foo = \"bar\";"; 
+            // variable foo is undeclared. but the check is moved to runtime
+            let src = "foo = \"bar\";";
             assert!(Compiler::compile(src).is_some());
         }
 
@@ -428,8 +427,33 @@ use super::*;
         }
 
         #[test]
-        fn tests_invalid_assignment_runtime_err() {
-            assert_interpreter_expects!("unknown = 20;", InterpretResult::RuntimeError)
+        fn quick_tests() {
+            assert_interprets_ok!(
+                "
+                    // Single-expression body.
+                    var c = 0;
+                    while (c < 3) print c = c + 1;
+                    // expect: 1
+                    // expect: 2
+                    // expect: 3
+
+                    // Block body.
+                    var a = 0;
+                    while (a < 3) {
+                      print a;
+                      a = a + 1;
+                    }
+                    // expect: 0
+                    // expect: 1
+                    // expect: 2
+
+                    // Statement bodies.
+                    while (false) if (true) 1; else 2;
+                    while (false) while (true) 1;
+                    while (false) for (;;) 1;
+            
+            "
+            )
         }
 
         #[test]
@@ -553,12 +577,10 @@ use super::*;
             "tests/lox_samples/test/assignment/local.lox"
         );
 
-        /// `Clox` expects a runtime error, but we catch this error at compile time
-        /// undefined value being accessed or written to is a compile error.
         lox_test!(
             assignment_undefined,
             "tests/lox_samples/test/assignment/undefined.lox",
-            InterpretResult::CompileError
+            InterpretResult::RuntimeError
         );
 
         // --- block ---
