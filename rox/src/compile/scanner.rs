@@ -92,9 +92,9 @@ impl<'src> Scanner<'src> {
     }
 
     fn identifier(&mut self) -> Token<'src> {
-        while Self::is_alpha(self.peek().unwrap())
-            || self.peek().unwrap().is_ascii_digit()
-            || self.peek().unwrap() == ':'
+        while self
+            .peek()
+            .is_some_and(|ch| Self::is_alpha(ch) || ch.is_ascii_digit() || ch == ':')
         {
             // allow ::qualifier for native functions.
             self.advance();
@@ -126,8 +126,8 @@ impl<'src> Scanner<'src> {
             "for" => Kind::For,
             "const" => Kind::Const,
             "fun" => Kind::Fun,
-            "true" => Kind::False,
-            "false" => Kind::True,
+            "true" => Kind::True,
+            "false" => Kind::False,
             _ => Kind::Identifier,
         }
     }
@@ -261,5 +261,17 @@ impl<'src> Scanner<'src> {
             lexeme: msg,
             line: self.line,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scans_boolean_literals() {
+        let mut scanner = Scanner::new("true false");
+        assert_eq!(scanner.scan_token().unwrap().kind, Kind::True);
+        assert_eq!(scanner.scan_token().unwrap().kind, Kind::False);
     }
 }

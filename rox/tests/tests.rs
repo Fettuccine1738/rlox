@@ -102,9 +102,10 @@ pub mod test {
         }
 
         #[test]
-        fn test_unnamed_variable_fails_compile() {
-            let src = "foo = \"bar\";"; // variable foo is undeclared.
-            assert!(Compiler::compile(src).is_none());
+        fn test_unnamed_variable__compiles() {
+        // variable foo is undeclared. but the check is moved to runtime
+            let src = "foo = \"bar\";"; 
+            assert!(Compiler::compile(src).is_some());
         }
 
         #[test]
@@ -146,6 +147,27 @@ pub mod test {
                          var beverage = \"capuccino\"; \n\
                          breakfast = \"beignets with \"+ beverage; \n\
                          print breakfast; }"
+            )
+        }
+
+        /// tests mutual recursion between two functions. This is a compile time test.
+        #[test]
+        fn test_mutual_recursion_ok() {
+            assert_interprets_ok!(
+                "
+                    fun isEven(n) {
+                      if (n == 0) return true;
+                      return isOdd(n - 1);
+                    }
+                                
+                    fun isOdd(n) {
+                      if (n == 0) return false;
+                      return isEven(n - 1);
+                    }
+                                
+                    print isEven(4); // expect: true
+                    print isOdd(3); // expect: true
+                "
             )
         }
 
@@ -453,8 +475,8 @@ pub mod test {
         }
     }
 
-    /// Lox Suite runs tests on a collection of test cases published 
-    /// by Bob Nystorm. We could bootstrap to use the dart script in 
+    /// Lox Suite runs tests on a collection of test cases published
+    /// by Bob Nystorm. We could bootstrap to use the dart script in
     /// the offical repository, but because of deviations from the offical
     /// implementation we test ourself.  
     pub mod lox_suite {
@@ -529,7 +551,7 @@ pub mod test {
         lox_test!(
             assignment_undefined,
             "tests/lox_samples/test/assignment/undefined.lox",
-            InterpretResult::CompileError 
+            InterpretResult::CompileError
         );
 
         // --- block ---

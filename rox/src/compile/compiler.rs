@@ -279,8 +279,6 @@ impl<'src> Compiler<'src> {
             self.variable_declaration(false);
         } else if self.match_token(Kind::Const) {
             self.variable_declaration(true);
-        } else if self.match_token(Kind::Return) {
-            self.return_statement();
         } else {
             self.statement();
         }
@@ -649,11 +647,14 @@ impl<'src> Compiler<'src> {
                     {
                         Some(g) => *g,
                         None => {
-                            if !is_native_call(name.lexeme) {
-                                self.parser
-                                    .borrow_mut()
-                                    .error(" Undeclared variable cannot be accessed");
-                            }
+                            // if this is not the name of a native function, then throw error
+                            // ? This is troublesome with recursive function, we allow it for now.
+                            // ? and move this check to runtime
+                            // if !is_native_call(name.lexeme) {
+                            //     self.parser
+                            //         .borrow_mut()
+                            //         .error(" Undeclared variable cannot be accessed");
+                            // }
                             Global::default()
                         }
                     };
@@ -803,6 +804,8 @@ impl<'src> Compiler<'src> {
             self.while_statement();
         } else if self.match_token(Kind::For) {
             self.for_statement();
+        } else if self.match_token(Kind::Return) { 
+            self.return_statement();
         } else {
             self.expr_statement();
         }
@@ -1248,12 +1251,27 @@ impl TryFrom<u8> for Precedence {
     }
 }
 
-// -----------------ParseRule ---------------
+/// Tokens can have 2 different parsing functions depending on its position within an expression.
+/// Prefix rules describe how to parse when there is no expression to its left
+/// e.g -10, !true, 42, (1 + 2),
+/// *   TOken | Prefix | expre
+/// *   -     | unary() | -10
+/// *   `!`     | unary() | !true
+/// *   Number  | number() | 42
+/// *   Identifier  | variable() | foo 
+/// Infix rules describe how to parse when an expression to its left has been parsed
+/// e.g 10 - 5, a + b, foo(), arr[0]
+/// 
+/// * TOken | Prefix | expr
+/// * -     | binary() | 10 - 5
+/// * (     | call() | foo()
+/// * .  | dot() | obj.name 
+/// * [  | array_access() | arr[0]
 type ParseFn = fn(&mut Compiler, bool) -> ();
 #[derive(Debug, Clone, Copy)]
 pub struct ParseRule {
-    prefix: Option<ParseFn>, // Option<Box<dyn FnMut(&mut Compiler, bool)>>,
-    infix: Option<ParseFn>,  // Option<Box<dyn FnMut(&mut Compiler, bool)>>,
+    prefix: Option<ParseFn>, 
+    infix: Option<ParseFn>,  
     precedence: Precedence,
 }
 
@@ -1348,6 +1366,7 @@ static RULES: [ParseRule; 40] = {
         |compiler, can_assign| compiler.variable(can_assign),
         Precedence::None,
     );
+    // rules[(Kind::Return as u8) as usize] = ParseRule::default();
     rules[(Kind::And as u8) as usize] = ParseRule::new_infix(
         |compiler, can_assign| compiler.and(can_assign),
         Precedence::And,

@@ -171,15 +171,15 @@ impl LoxInstance {
         // interner{`Foo`(sybmol = 1),`Bar` (symbol = 2)}  ;; using Bar to index here
         // would mean our first field is Symbol(2), ideally we want to have
         // Symbol(0) as the first.
-        // 
-        // ? 1. We can uses the class to resolve the symbol to a vec index by storing a HashMap<Symbol, usize> 
+        //
+        // ? 1. We can uses the class to resolve the symbol to a vec index by storing a HashMap<Symbol, usize>
         // but this indirection may be costly>
         // ? 2. Store a symbol and value tuple (Symbol, Value) and do a linear scan on the vec. This is O(n) but fine for small number of fields
         // which is the likely case. We can also sort the vec by symbol to make it O(log n) but this may be costly on insertions.
-        // ? 3. Every instance carries a fn pointer, which just switch cases on the symbol and returns the index. 
+        // ? 3. Every instance carries a fn pointer, which just switch cases on the symbol and returns the index.
         // This is O(1) but may be costly on memory if we have many classes with many fields.
         // ? 4. Hybrid approach, for any Instance with less than 8 fields, we use a vec and linear scan, for more than 8 fields we use a hashtable.
-        // * Favorite so far is ?2 and ?4; 
+        // * Favorite so far is ?2 and ?4;
         // TODO: Implement both and benchmark
         Self {
             class: clazz,
@@ -188,9 +188,9 @@ impl LoxInstance {
     }
 
     /// takes a `property`: which is the name of this field at declaration e.g Struct Foo { bar: int }
-    /// field `bar` is interned, with the interned symbol used to access its value at runtime 
+    /// field `bar` is interned, with the interned symbol used to access its value at runtime
     pub fn get_field(&self, property: SymbolU32) -> Option<Value> {
-        for (s, v)  in &self.fields {
+        for (s, v) in &self.fields {
             if *s == property {
                 return Some(v.clone());
             }
@@ -269,9 +269,9 @@ pub(crate) enum GcValue {
 }
 
 /// Heap is an arena where all objects live at runtime.
-/// It is responsible for allocating (no real allocation separater from what rust provides) 
+/// It is responsible for allocating (no real allocation separater from what rust provides)
 /// and collecting garbag.
-/// It uses double dispatch where any object that implements `Trace` must call the appropriate 
+/// It uses double dispatch where any object that implements `Trace` must call the appropriate
 /// method the heap needs  
 pub(crate) struct Heap {
     pub objects: Vec<Option<GcObject>>,
@@ -281,9 +281,9 @@ pub(crate) struct Heap {
     pub gc_mode: GcMode,
     // ! Because of Rust's strict ownership hierarchy, we need a ptr to the vm, because the VM owns the heap and only
     // ! it can initiate garbage collection. During allocation, the Heap may need to discard some objects and needs the
-    // ! Roots (Callframes, stacks, and global variables). 
-    // ! This ptr can never be in a null state because the VM itself creates the Heap. 
-    pub vm_ptr: *mut VM, 
+    // ! Roots (Callframes, stacks, and global variables).
+    // ! This ptr can never be in a null state because the VM itself creates the Heap.
+    pub vm_ptr: *mut VM,
 }
 
 impl Heap {
@@ -294,11 +294,10 @@ impl Heap {
             bytes_allocated: 0,
             next_gc: GC_THRESHOLD,
             gc_mode,
-            // start off as null, initialized by the VM 
-            vm_ptr: null_mut()
+            // start off as null, initialized by the VM
+            vm_ptr: null_mut(),
         }
     }
-
 
     pub fn mark_roots(&mut self, roots: impl Iterator<Item = ObjId>) {
         for id in roots {
@@ -306,7 +305,7 @@ impl Heap {
         }
     }
 
-    // mark the fields of a LoxInstance 
+    // mark the fields of a LoxInstance
     fn mark_array(&mut self, arr: &[(SymbolU32, Value)]) {
         for (_, v) in arr {
             if let Value::Object(id) = v {
@@ -353,7 +352,7 @@ impl Heap {
         }
     }
 
-    // The black set is the set of objects that can be shown to have no outgoing references 
+    // The black set is the set of objects that can be shown to have no outgoing references
     // to objects in the white set. Objects in the black set are not candidates for collection.
     fn blacken_object(&mut self, id: ObjId) {
         let addr = id.0;
@@ -442,7 +441,7 @@ impl Heap {
     // if the value is open i.e still on the stack, we set it in the stack slots
     // else it must be in the heap and we set the value on the heap
     pub fn set_upvalue(&mut self, id: ObjId, new_val: Value, stack: &mut [Value]) {
-        // let open_slot = match &self.get(id).value { // get the GcOBject 
+        // let open_slot = match &self.get(id).value { // get the GcOBject
         //     // If its a Value that is used by a closure but still in scope (use)
         //     // return the slot (the index in the stack because the value is not yet on the heap)
         //     GcValue::UpValue(UpValueState::Open(slot)) => Some(*slot),
@@ -465,7 +464,7 @@ impl Heap {
     }
 
     // when a subclass inherits from a super class, all methods in the superclass are
-    // moved into the subclass. 
+    // moved into the subclass.
     pub fn orchestrate_inherit(&mut self, superclass: ObjId, subclass: ObjId) -> bool {
         let super_obj = self.objects[superclass.0].clone();
         if super_obj.is_some() {
