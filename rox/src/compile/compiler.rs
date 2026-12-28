@@ -1254,6 +1254,7 @@ impl TryFrom<u8> for Precedence {
 /// Tokens can have 2 different parsing functions depending on its position within an expression.
 /// Prefix rules describe how to parse when there is no expression to its left
 /// e.g -10, !true, 42, (1 + 2),
+/// ```text
 /// *   TOken | Prefix | expre
 /// *   -     | unary() | -10
 /// *   `!`     | unary() | !true
@@ -1267,6 +1268,7 @@ impl TryFrom<u8> for Precedence {
 /// * (     | call() | foo()
 /// * .  | dot() | obj.name 
 /// * [  | array_access() | arr[0]
+/// ```
 type ParseFn = fn(&mut Compiler, bool) -> ();
 #[derive(Debug, Clone, Copy)]
 pub struct ParseRule {
